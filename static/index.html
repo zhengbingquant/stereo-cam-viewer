@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stereo Cam Viewer</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0e14;
+      --panel: #121722;
+      --panel-2: #181f2e;
+      --border: #263147;
+      --text: #e6ecf5;
+      --muted: #8b9bb4;
+      --accent: #3b82f6;
+      --accent-soft: rgba(59, 130, 246, 0.16);
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 20px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--warn);
+    }
+    .dot.live { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+    .dot.err { background: var(--err); }
+
+    .metrics {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 12px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .metrics strong { color: var(--text); font-weight: 600; }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 20px;
+      background: #0f141e;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .tab {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--muted);
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+    .tab:hover { color: var(--text); border-color: #394968; }
+    .tab.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: #dbeafe;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    select, button.btn {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12.5px;
+      cursor: pointer;
+    }
+    select:hover, button.btn:hover { border-color: #3e5073; }
+    button.btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: #dbeafe;
+    }
+    button.btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+    }
+    button.btn.primary:hover { filter: brightness(1.08); }
+
+    main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 18px 20px 24px;
+      gap: 12px;
+    }
+
+    .stage-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 1600px;
+      background: #05070b;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 360px;
+    }
+
+    #streamImg {
+      display: block;
+      width: 100%;
+      max-height: calc(100vh - 210px);
+      object-fit: contain;
+      user-select: none;
+    }
+
+    .overlay-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    .sbs-labels {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      pointer-events: none;
+    }
+    .sbs-labels.hidden { display: none; }
+    .eye-pane {
+      position: relative;
+      padding: 10px 12px;
+    }
+    .eye-pane + .eye-pane {
+      border-left: 1px dashed rgba(255, 255, 255, 0.25);
+    }
+
+    .eye-badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      background: rgba(11, 14, 20, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      color: #e2e8f0;
+      backdrop-filter: blur(4px);
+    }
+
+    .single-badge {
+      position: absolute;
+      top: 10px;
+      left: 12px;
+      pointer-events: none;
+    }
+    .single-badge.hidden { display: none; }
+
+    .grid-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+    .grid-overlay.visible { opacity: 1; }
+    .grid-overlay svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .error-banner {
+      position: absolute;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(127, 29, 29, 0.9);
+      border: 1px solid rgba(248, 113, 113, 0.5);
+      color: #fee2e2;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      display: none;
+    }
+    .error-banner.visible { display: block; }
+
+    .footer-hint {
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      justify-content: center;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>Stereoscopic USB Camera</h1>
+      <span class="status-pill">
+        <span class="dot" id="statusDot"></span>
+        <span id="statusText">Detecting camera…</span>
+      </span>
+    </div>
+    <div class="metrics">
+      <span>Device: <strong id="metaDevice">—</strong></span>
+      <span>USB ID: <strong id="metaUsb">—</strong></span>
+      <span>Resolution: <strong id="metaRes">—</strong></span>
+      <span>FPS: <strong id="metaFps">0.0</strong></span>
+    </div>
+  </header>
+
+  <section class="toolbar">
+    <div class="tabs" id="modeTabs">
+      <button class="tab active" data-mode="sbs">Side-by-Side (L | R)</button>
+      <button class="tab" data-mode="left">Left Eye</button>
+      <button class="tab" data-mode="right">Right Eye</button>
+      <button class="tab" data-mode="anaglyph">Anaglyph 3D</button>
+      <button class="tab" data-mode="overlay">Parallax Overlay</button>
+      <button class="tab" data-mode="diff">Alignment Diff</button>
+    </div>
+
+    <div class="controls">
+      <select id="deviceSelect" title="Select video device"></select>
+      <select id="resSelect" title="Select capture resolution"></select>
+      <button class="btn" id="rescanBtn" title="Rescan USB video devices">Rescan</button>
+      <button class="btn" id="swapBtn" title="Swap Left and Right halves">Swap L/R</button>
+      <button class="btn" id="flipHBtn" title="Mirror horizontally">Flip H</button>
+      <button class="btn" id="flipVBtn" title="Flip vertically">Flip V</button>
+      <button class="btn" id="gridBtn" title="Toggle epipolar alignment lines">Grid</button>
+      <button class="btn" id="pauseBtn" title="Pause or resume live feed">Pause</button>
+      <button class="btn primary" id="snapBtn" title="Download JPEG snapshot of current view">Snapshot</button>
+    </div>
+  </section>
+
+  <main>
+    <div class="stage-wrap">
+      <img id="streamImg" alt="Stereoscopic camera stream" src="/stream?mode=sbs" />
+
+      <div class="sbs-labels" id="sbsLabels">
+        <div class="eye-pane"><span class="eye-badge" id="leftBadge">LEFT EYE</span></div>
+        <div class="eye-pane"><span class="eye-badge" id="rightBadge">RIGHT EYE</span></div>
+      </div>
+
+      <div class="single-badge hidden" id="singleBadgeWrap">
+        <span class="eye-badge" id="singleBadge">LEFT EYE</span>
+      </div>
+
+      <div class="grid-overlay" id="gridOverlay">
+        <svg viewBox="0 0 1000 500" preserveAspectRatio="none">
+          <g stroke="rgba(56, 189, 248, 0.5)" stroke-width="1" stroke-dasharray="6 4">
+            <line x1="0" y1="125" x2="1000" y2="125" />
+            <line x1="0" y1="250" x2="1000" y2="250" />
+            <line x1="0" y1="375" x2="1000" y2="375" />
+            <line x1="250" y1="0" x2="250" y2="500" />
+            <line x1="750" y1="0" x2="750" y2="500" />
+          </g>
+        </svg>
+      </div>
+
+      <div class="error-banner" id="errorBanner"></div>
+    </div>
+
+    <div class="footer-hint">
+      <span>Tip: Use <strong>Anaglyph 3D</strong> with red/cyan glasses, or <strong>Parallax Overlay</strong> / <strong>Grid</strong> to check optical alignment.</span>
+    </div>
+  </main>
+
+  <script>
+    const state = {
+      mode: "sbs",
+      paused: false,
+      grid: false,
+      status: null,
+    };
+
+    const streamImg = document.getElementById("streamImg");
+    const statusDot = document.getElementById("statusDot");
+    const statusText = document.getElementById("statusText");
+    const metaDevice = document.getElementById("metaDevice");
+    const metaUsb = document.getElementById("metaUsb");
+    const metaRes = document.getElementById("metaRes");
+    const metaFps = document.getElementById("metaFps");
+    const deviceSelect = document.getElementById("deviceSelect");
+    const resSelect = document.getElementById("resSelect");
+    const swapBtn = document.getElementById("swapBtn");
+    const flipHBtn = document.getElementById("flipHBtn");
+    const flipVBtn = document.getElementById("flipVBtn");
+    const gridBtn = document.getElementById("gridBtn");
+    const pauseBtn = document.getElementById("pauseBtn");
+    const snapBtn = document.getElementById("snapBtn");
+    const rescanBtn = document.getElementById("rescanBtn");
+    const sbsLabels = document.getElementById("sbsLabels");
+    const singleBadgeWrap = document.getElementById("singleBadgeWrap");
+    const singleBadge = document.getElementById("singleBadge");
+    const gridOverlay = document.getElementById("gridOverlay");
+    const errorBanner = document.getElementById("errorBanner");
+
+    const modeNames = {
+      sbs: "SIDE-BY-SIDE",
+      left: "LEFT EYE",
+      right: "RIGHT EYE",
+      anaglyph: "ANAGLYPH 3D (R/C)",
+      overlay: "PARALLAX OVERLAY",
+      diff: "ALIGNMENT DIFF |L - R|",
+    };
+
+    function updateStreamSrc() {
+      if (state.paused) return;
+      streamImg.src = `/stream?mode=${encodeURIComponent(state.mode)}&t=${Date.now()}`;
+    }
+
+    function updateBadges() {
+      if (state.mode === "sbs") {
+        sbsLabels.classList.remove("hidden");
+        singleBadgeWrap.classList.add("hidden");
+      } else {
+        sbsLabels.classList.add("hidden");
+        singleBadgeWrap.classList.remove("hidden");
+        singleBadge.textContent = modeNames[state.mode] || state.mode.toUpperCase();
+      }
+    }
+
+    function renderStatus(s) {
+      state.status = s;
+      statusDot.className = "dot " + (s.connected ? "live" : "err");
+      statusText.textContent = s.connected
+        ? (state.paused ? "Paused" : "Live")
+        : "Disconnected";
+
+      const dev = s.device_info;
+      metaDevice.textContent = dev ? `${dev.card} (${s.device})` : s.device;
+      metaUsb.textContent = dev && dev.usb_id ? dev.usb_id : "—";
+      metaRes.textContent = s.actual_resolution || s.resolution || "—";
+      metaFps.textContent = typeof s.fps === "number" ? s.fps.toFixed(1) : "0.0";
+
+      swapBtn.classList.toggle("active", Boolean(s.swap_lr));
+      flipHBtn.classList.toggle("active", Boolean(s.flip_h));
+      flipVBtn.classList.toggle("active", Boolean(s.flip_v));
+
+      if (s.error) {
+        errorBanner.textContent = s.error;
+        errorBanner.classList.add("visible");
+      } else {
+        errorBanner.classList.remove("visible");
+      }
+
+      // Sync device options if changed
+      const devList = s.devices || [];
+      const devKey = devList.map(d => d.device).join("|");
+      if (deviceSelect.dataset.key !== devKey) {
+        deviceSelect.dataset.key = devKey;
+        deviceSelect.innerHTML = "";
+        for (const d of devList) {
+          const opt = document.createElement("option");
+          opt.value = d.device;
+          const tag = d.has_stereo_aspect ? " [Stereo]" : "";
+          opt.textContent = `${d.device} — ${d.usb_product || d.card}${tag}`;
+          deviceSelect.appendChild(opt);
+        }
+      }
+      deviceSelect.value = s.device;
+
+      // Sync resolution options for selected device
+      const resolutions = dev && dev.resolutions ? dev.resolutions : [s.resolution];
+      const resKey = resolutions.join("|");
+      if (resSelect.dataset.key !== resKey) {
+        resSelect.dataset.key = resKey;
+        resSelect.innerHTML = "";
+        for (const r of resolutions) {
+          const opt = document.createElement("option");
+          opt.value = r;
+          const [w, h] = r.split("x").map(Number);
+          const stereoLabel = w && h && (w / h >= 2) ? ` (${w / 2}x${h} × 2)` : "";
+          opt.textContent = `${r}${stereoLabel}`;
+          resSelect.appendChild(opt);
+        }
+      }
+      resSelect.value = s.resolution;
+    }
+
+    async function fetchStatus() {
+      try {
+        const res = await fetch("/api/status", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        renderStatus(data);
+      } catch (_) {
+        statusDot.className = "dot err";
+        statusText.textContent = "Server offline";
+      }
+    }
+
+    async function postConfig(patch) {
+      const res = await fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        renderStatus(data);
+      }
+    }
+
+    document.getElementById("modeTabs").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-mode]");
+      if (!btn) return;
+      state.mode = btn.dataset.mode;
+      document.querySelectorAll("#modeTabs .tab").forEach(t => t.classList.toggle("active", t === btn));
+      updateBadges();
+      updateStreamSrc();
+    });
+
+    deviceSelect.addEventListener("change", async () => {
+      await postConfig({ device: deviceSelect.value });
+      updateStreamSrc();
+    });
+
+    resSelect.addEventListener("change", async () => {
+      await postConfig({ resolution: resSelect.value });
+    });
+
+    rescanBtn.addEventListener("click", async () => {
+      await fetch("/api/devices", { cache: "no-store" });
+      await fetchStatus();
+    });
+
+    swapBtn.addEventListener("click", () => {
+      const next = !(state.status && state.status.swap_lr);
+      postConfig({ swap_lr: next });
+    });
+
+    flipHBtn.addEventListener("click", () => {
+      const next = !(state.status && state.status.flip_h);
+      postConfig({ flip_h: next });
+    });
+
+    flipVBtn.addEventListener("click", () => {
+      const next = !(state.status && state.status.flip_v);
+      postConfig({ flip_v: next });
+    });
+
+    gridBtn.addEventListener("click", () => {
+      state.grid = !state.grid;
+      gridBtn.classList.toggle("active", state.grid);
+      gridOverlay.classList.toggle("visible", state.grid);
+    });
+
+    pauseBtn.addEventListener("click", () => {
+      state.paused = !state.paused;
+      pauseBtn.classList.toggle("active", state.paused);
+      pauseBtn.textContent = state.paused ? "Resume" : "Pause";
+      if (state.paused) {
+        streamImg.src = `/api/snapshot?mode=${encodeURIComponent(state.mode)}&t=${Date.now()}`;
+      } else {
+        updateStreamSrc();
+      }
+      fetchStatus();
+    });
+
+    snapBtn.addEventListener("click", () => {
+      const a = document.createElement("a");
+      a.href = `/api/snapshot?mode=${encodeURIComponent(state.mode)}&t=${Date.now()}`;
+      a.download = `stereo-${state.mode}-${Date.now()}.jpg`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    });
+
+    updateBadges();
+    fetchStatus();
+    setInterval(fetchStatus, 1000);
+  </script>
+</body>
+</html>
